@@ -236,7 +236,8 @@ describe('wandered Pinned tabs', () => {
 
 describe('closing and unpinning', () => {
   it('keeps a Pinned tab when its tab closes, shown as not open, and opens a new tab on the next click', async () => {
-    const { browser, sidebar, docs, click, openTabOf } = await startWithDocs();
+    const { browser, sidebar, docs, click, openTabOf, openTab } = await startWithDocs();
+    await openTab('Mail');
     await click(docs);
     const first = openTabOf(docs)!;
 

@@ -55,6 +55,20 @@
     "message": "Unpin",
     "description": "Menu item on a Pinned tab in the sidebar. Removes it from the Space; its open tab stays open as a Today tab."
   },
+  "closeTab": {
+    "message": "Close tab",
+    "description": "Tooltip of the cross on an open tab in the sidebar, and menu item. Closes the tab. A Pinned tab stays in the Space, shown as not open."
+  },
+  "closeNamedTab": {
+    "message": "Close $NAME$",
+    "description": "Accessible label of the cross that closes an open tab in the sidebar. $NAME$ is the tab's name.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "Inbox (3)"
+      }
+    }
+  },
   "returnToPinnedUrl": {
     "message": "Back to Pinned URL",
     "description": "Button on a Pinned tab whose tab has browsed to another page. Takes the tab back to the page that was pinned."

@@ -11,7 +11,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { useId, useState } from 'react';
+import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import type { OpenPinnedTab, SidebarCommand, TodayTab } from '../core/sidebar-protocol';
 import type { Folder, PinnedTab, Space, SpaceItem } from '../library/structure';
 import { type RunCommand, useBrowser, useMessages } from './browser-context';
@@ -22,12 +22,16 @@ import { commandErrorMessage, spaceColorStyle } from './space-forms';
 /** Sends a command, showing the user a message if it fails. */
 type Send = (command: SidebarCommand) => void;
 
+/** Closes an open tab, by Chrome's tab ID. */
+type CloseTab = (tabId: number) => void;
+
 const PINNED_SECTION = 'pinned-section';
 
 /**
  * The Active Space's Pinned tabs and Folders, then its Today tabs. Clicking a Pinned tab
  * opens it, or switches to its open tab. Dragging a Today tab in among the Pinned tabs, or
- * choosing Pin from its menu, pins it.
+ * choosing Pin from its menu, pins it. Open tabs can be closed with the cross on their row,
+ * from their menu or with a middle click.
  */
 export function SpaceTabs({
   space,
@@ -53,6 +57,8 @@ export function SpaceTabs({
       if (!outcome.ok) setError(commandErrorMessage(t, outcome));
     });
   };
+
+  const close = useCloseTab(send, openPinnedTabs, todayTabs);
 
   /** The position among the Space's top-level Pinned tabs and Folders under the pointer. */
   const indexAt = ({ over, activatorEvent, delta }: DragMoveEvent | DragEndEvent): number | null => {
@@ -98,11 +104,11 @@ export function SpaceTabs({
           {error}
         </p>
       )}
-      <PinnedSection space={space} openPinnedTabs={openPinnedTabs} dropIndex={dropIndex} send={send} />
+      <PinnedSection space={space} openPinnedTabs={openPinnedTabs} dropIndex={dropIndex} send={send} close={close} />
       {todayTabs.length > 0 && (
         <ul className="today-tabs" aria-label={t('todayTabsLabel')}>
           {todayTabs.map((tab) => (
-            <TodayTabRow key={tab.id} tab={tab} dragging={dragged?.id === tab.id} send={send} />
+            <TodayTabRow key={tab.id} tab={tab} dragging={dragged?.id === tab.id} send={send} close={close} />
           ))}
         </ul>
       )}
@@ -114,6 +120,70 @@ export function SpaceTabs({
         )}
       </DragOverlay>
     </DndContext>
+  );
+}
+
+/**
+ * Returns a function that closes a tab. If the focus is on a row or its cross when the tab
+ * closes and they go away, it moves to the row that takes that place, so that someone closing
+ * tabs with the keyboard can go on from there.
+ */
+function useCloseTab(send: Send, openPinnedTabs: Record<string, OpenPinnedTab>, todayTabs: TodayTab[]): CloseTab {
+  const focused = useRef<{ tabId: number; rowIndex: number } | null>(null);
+
+  useEffect(() => {
+    if (!focused.current) return;
+    const { tabId, rowIndex } = focused.current;
+    const open = todayTabs.some((tab) => tab.id === tabId) || Object.values(openPinnedTabs).some((tab) => tab.tabId === tabId);
+    if (open) return;
+    focused.current = null;
+    // The focus may have moved on by itself in the meantime.
+    if (document.activeElement !== document.body) return;
+    const rows = tabRows();
+    rows[Math.min(rowIndex, rows.length - 1)]?.focus({ preventScroll: true });
+  }, [openPinnedTabs, todayTabs]);
+
+  return (tabId) => {
+    const rowIndex = tabRows().findIndex((row) => row.parentElement!.contains(document.activeElement));
+    focused.current = rowIndex === -1 ? null : { tabId, rowIndex };
+    send({ type: 'closeTab', tabId });
+  };
+}
+
+/** The button of every Pinned tab and Today tab in the sidebar, in order. */
+function tabRows(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('.tab-item > .tab-row')];
+}
+
+/** Makes a middle click close a row's tab, as in Chrome's tab strip. */
+function closeOnMiddleClick(close: () => void) {
+  return {
+    onMouseDown: (event: MouseEvent) => {
+      // Otherwise it starts scrolling on Windows and Linux.
+      if (event.button === 1) event.preventDefault();
+    },
+    onAuxClick: (event: MouseEvent) => {
+      if (event.button === 1) close();
+    },
+  };
+}
+
+/** The cross at the end of an open tab's row. It shows when the mouse or the keyboard focus is on the row. */
+function CloseButton({ name, close }: { name: string; close: () => void }) {
+  const t = useMessages();
+  return (
+    <button
+      type="button"
+      className="icon-button close-button"
+      title={t('closeTab')}
+      aria-label={t('closeNamedTab', name)}
+      onClick={close}
+      {...closeOnMiddleClick(close)}
+    >
+      <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
+    </button>
   );
 }
 
@@ -147,11 +217,13 @@ function PinnedSection({
   openPinnedTabs,
   dropIndex,
   send,
+  close,
 }: {
   space: Space;
   openPinnedTabs: Record<string, OpenPinnedTab>;
   dropIndex: number | null;
   send: Send;
+  close: CloseTab;
 }) {
   const t = useMessages();
   const { setNodeRef } = useDroppable({ id: PINNED_SECTION });
@@ -170,6 +242,7 @@ function PinnedSection({
           label={t('pinnedTabsLabel')}
           openPinnedTabs={openPinnedTabs}
           send={send}
+          close={close}
           dropIndex={dropIndex}
         />
       )}
@@ -186,12 +259,14 @@ function SpaceItems({
   label,
   openPinnedTabs,
   send,
+  close,
   dropIndex,
 }: {
   items: SpaceItem[];
   label?: string;
   openPinnedTabs: Record<string, OpenPinnedTab>;
   send: Send;
+  close: CloseTab;
   dropIndex?: number | null;
 }) {
   const topLevel = dropIndex !== undefined;
@@ -202,9 +277,9 @@ function SpaceItems({
           ? { index, before: dropIndex === index, after: index === items.length - 1 && dropIndex === items.length }
           : undefined;
         return item.kind === 'folder' ? (
-          <FolderRow key={item.id} folder={item} openPinnedTabs={openPinnedTabs} send={send} drop={drop} />
+          <FolderRow key={item.id} folder={item} openPinnedTabs={openPinnedTabs} send={send} close={close} drop={drop} />
         ) : (
-          <PinnedTabRow key={item.id} pinnedTab={item} open={openPinnedTabs[item.id]} send={send} drop={drop} />
+          <PinnedTabRow key={item.id} pinnedTab={item} open={openPinnedTabs[item.id]} send={send} close={close} drop={drop} />
         );
       })}
     </ul>
@@ -228,18 +303,23 @@ function PinnedTabRow({
   pinnedTab,
   open,
   send,
+  close,
   drop,
 }: {
   pinnedTab: PinnedTab;
   open: OpenPinnedTab | undefined;
   send: Send;
+  close: CloseTab;
   drop: RowDrop | undefined;
 }) {
   const t = useMessages();
   const target = useRowDropTarget(pinnedTab.id, drop);
   const label = pinnedTab.title || pinnedTab.pinnedUrl;
+  // Closes its open tab. The Pinned tab stays, so one that isn't open has nothing to close.
+  const closeOpenTab = open && (() => close(open.tabId));
   const { onContextMenu, menu } = useContextMenu(label, [
     { label: t('unpinTab'), onSelect: () => send({ type: 'unpin', pinnedTabId: pinnedTab.id }) },
+    ...(closeOpenTab ? [{ label: t('closeTab'), onSelect: closeOpenTab }] : []),
   ]);
   const state = !open ? 'closed' : open.wandered ? 'wandered' : 'open';
   const wanderedTo = open?.wandered ? t('pinnedTabWandered', open.title) : undefined;
@@ -248,7 +328,11 @@ function PinnedTabRow({
   const stateId = useId();
 
   return (
-    <li ref={target.setNodeRef} className={`pinned-tab${target.className}`} data-state={state}>
+    <li
+      ref={target.setNodeRef}
+      className={`tab-item pinned-tab${closeOpenTab ? ' closable' : ''}${target.className}`}
+      data-state={state}
+    >
       <button
         type="button"
         className="tab-row"
@@ -257,6 +341,7 @@ function PinnedTabRow({
         aria-describedby={stateText ? stateId : undefined}
         onClick={() => send({ type: 'openPinnedTab', pinnedTabId: pinnedTab.id })}
         onContextMenu={onContextMenu}
+        {...(closeOpenTab && closeOnMiddleClick(closeOpenTab))}
       >
         <TabLabel url={pinnedTab.pinnedUrl} title={label} />
       </button>
@@ -265,18 +350,23 @@ function PinnedTabRow({
           {stateText}
         </span>
       )}
-      {open?.wandered && (
-        <button
-          type="button"
-          className="icon-button return-button"
-          title={t('returnToPinnedUrl')}
-          aria-label={t('returnToPinnedUrl')}
-          onClick={() => send({ type: 'returnToPinnedUrl', pinnedTabId: pinnedTab.id })}
-        >
-          <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true">
-            <path d="M6 3.5 2.5 7 6 10.5M3 7h6.5a4 4 0 0 1 0 8H8" />
-          </svg>
-        </button>
+      {closeOpenTab && (
+        <div className="row-actions">
+          {open.wandered && (
+            <button
+              type="button"
+              className="icon-button return-button"
+              title={t('returnToPinnedUrl')}
+              aria-label={t('returnToPinnedUrl')}
+              onClick={() => send({ type: 'returnToPinnedUrl', pinnedTabId: pinnedTab.id })}
+            >
+              <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true">
+                <path d="M6 3.5 2.5 7 6 10.5M3 7h6.5a4 4 0 0 1 0 8H8" />
+              </svg>
+            </button>
+          )}
+          <CloseButton name={label} close={closeOpenTab} />
+        </div>
       )}
       {menu}
     </li>
@@ -287,11 +377,13 @@ function FolderRow({
   folder,
   openPinnedTabs,
   send,
+  close,
   drop,
 }: {
   folder: Folder;
   openPinnedTabs: Record<string, OpenPinnedTab>;
   send: Send;
+  close: CloseTab;
   drop: RowDrop | undefined;
 }) {
   const target = useRowDropTarget(folder.id, drop);
@@ -303,21 +395,23 @@ function FolderRow({
         </svg>
         <span className="label">{folder.name}</span>
       </div>
-      {folder.items.length > 0 && <SpaceItems items={folder.items} openPinnedTabs={openPinnedTabs} send={send} />}
+      {folder.items.length > 0 && <SpaceItems items={folder.items} openPinnedTabs={openPinnedTabs} send={send} close={close} />}
     </li>
   );
 }
 
 /** A Today tab. Clicking it activates it; dragging it among the Pinned tabs pins it. */
-function TodayTabRow({ tab, dragging, send }: { tab: TodayTab; dragging: boolean; send: Send }) {
+function TodayTabRow({ tab, dragging, send, close }: { tab: TodayTab; dragging: boolean; send: Send; close: CloseTab }) {
   const t = useMessages();
   // Only pointer dragging: from the keyboard, Pin is in the tab's menu.
   const { setNodeRef, listeners } = useDraggable({ id: `today-tab:${tab.id}`, data: { tab } });
+  const closeThis = () => close(tab.id);
   const { onContextMenu, menu } = useContextMenu(tab.title, [
     { label: t('pinTab'), onSelect: () => send({ type: 'pinTab', tabId: tab.id }) },
+    { label: t('closeTab'), onSelect: closeThis },
   ]);
   return (
-    <li className={dragging ? 'dragging' : undefined}>
+    <li className={`tab-item closable${dragging ? ' dragging' : ''}`}>
       <button
         ref={setNodeRef}
         {...listeners}
@@ -327,9 +421,13 @@ function TodayTabRow({ tab, dragging, send }: { tab: TodayTab; dragging: boolean
         aria-current={tab.active ? 'page' : undefined}
         onClick={() => send({ type: 'activateTab', tabId: tab.id })}
         onContextMenu={onContextMenu}
+        {...closeOnMiddleClick(closeThis)}
       >
         <TabLabel url={tab.url} title={tab.title} />
       </button>
+      <div className="row-actions">
+        <CloseButton name={tab.title} close={closeThis} />
+      </div>
       {menu}
     </li>
   );

@@ -19,6 +19,8 @@ The first two questions were tested with a throwaway extension driven by Playwri
 
 **Switching order:** first activate a tab in the target Space, which expands its group, then collapse every other Space's group. Expanding the target explicitly is harmless but unnecessary. Activating last ends in the same state, but along the way the active tab sits inside a collapsed group, so avoid that order. Because Chrome won't move focus by itself, the extension must activate the target tab before collapsing anything. For a Space with no open tabs, that means creating its new tab and grouping it first.
 
+**Closing tabs** (checked the same way on 2026-12-03): closing the active tab activates another tab in its group. Closing the group's last tab activates a tab in another group, expanding it if every other group is collapsed, and closing a window's last tab closes the window. So before the sidebar closes a Space's last open tab, it opens a new tab in that Space. `tabs.remove` never settles if the page asks the user to confirm and they stay, so nothing may wait on it forever.
+
 **Verdict:** both behaviors support the tab-group model. The status stays proposed until the second-device check (#4) reports.
 
 **ChromeSideBar** (Apache-2.0) also links Spaces to tab groups by title, but it never collapses groups: switching Spaces only filters its sidebar. It keeps Spaces in local extension storage rather than in synced bookmarks. It keeps the link between tabs and saved items per window in session storage, plus a local backup that is matched after a restart, first by tab ID, then by tab index and domain, then by domain alone.

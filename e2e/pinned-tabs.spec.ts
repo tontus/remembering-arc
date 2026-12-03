@@ -44,7 +44,7 @@ test('Pinned tabs open without duplicates, go back to their Pinned URL, and can 
   await sidebar.goto(sidebarUrl);
   const pinned = sidebar.getByRole('list', { name: 'Pinned tabs' });
   const todayTabs = sidebar.getByRole('list', { name: 'Today tabs' });
-  await expect(todayTabs.getByRole('button')).toHaveCount(1);
+  await expect(todayTabs.getByRole('listitem')).toHaveCount(1);
 
   // A Pinned tab added in the bookmark manager shows as not open.
   const windowId = await serviceWorker.evaluate(
@@ -59,7 +59,7 @@ test('Pinned tabs open without duplicates, go back to their Pinned URL, and can 
     },
     { sidebarUrl, docs: DOCS },
   );
-  const docs = pinned.getByRole('button', { name: 'Docs' });
+  const docs = pinned.getByRole('button', { name: 'Docs', exact: true });
   await expect(docs).toHaveAccessibleDescription('Not open');
 
   // Clicking it opens it in a new tab, which isn't a Today tab.
@@ -67,10 +67,10 @@ test('Pinned tabs open without duplicates, go back to their Pinned URL, and can 
   await expect.poll(() => tabsOf(serviceWorker, windowId)).toEqual([sidebarUrl, `${DOCS}*`]);
   await expect(docs).not.toHaveAccessibleDescription('Not open');
   await expect(docs).toHaveAttribute('aria-current', 'page');
-  await expect(todayTabs.getByRole('button')).toHaveCount(1);
+  await expect(todayTabs.getByRole('listitem')).toHaveCount(1);
 
   // Clicking it again, from another tab, goes back to the same tab instead of opening another.
-  await todayTabs.getByRole('button').click();
+  await todayTabs.getByRole('listitem').click();
   await expect.poll(() => tabsOf(serviceWorker, windowId)).toEqual([`${sidebarUrl}*`, DOCS]);
   await docs.click();
   await expect.poll(() => tabsOf(serviceWorker, windowId)).toEqual([sidebarUrl, `${DOCS}*`]);
@@ -92,7 +92,7 @@ test('Pinned tabs open without duplicates, go back to their Pinned URL, and can 
     },
     { windowId, report: page('Report') },
   );
-  const report = todayTabs.getByRole('button', { name: 'Report' });
+  const report = todayTabs.getByRole('button', { name: 'Report', exact: true });
   const target = (await docs.boundingBox())!;
   await report.hover();
   await sidebar.mouse.down();
@@ -104,17 +104,17 @@ test('Pinned tabs open without duplicates, go back to their Pinned URL, and can 
       { title: 'Report', url: page('Report') },
       { title: 'Docs', url: DOCS },
     ]);
-  await expect(pinned.getByRole('button')).toHaveText(['Report', 'Docs']);
-  await expect(todayTabs.getByRole('button', { name: 'Report' })).toHaveCount(0);
+  await expect(pinned.getByRole('listitem')).toHaveText(['Report', 'Docs']);
+  await expect(todayTabs.getByRole('button', { name: 'Report', exact: true })).toHaveCount(0);
 
   // Unpinning it from its menu makes its tab a Today tab again.
-  await pinned.getByRole('button', { name: 'Report' }).click({ button: 'right' });
+  await pinned.getByRole('button', { name: 'Report', exact: true }).click({ button: 'right' });
   await sidebar.getByRole('menuitem', { name: 'Unpin' }).click();
   await expect.poll(() => homePinnedTabs(serviceWorker)).toEqual([{ title: 'Docs', url: DOCS }]);
-  await expect(todayTabs.getByRole('button', { name: 'Report' })).toBeVisible();
+  await expect(todayTabs.getByRole('button', { name: 'Report', exact: true })).toBeVisible();
 
   // Pin from a Today tab's menu adds it after the other Pinned tabs.
-  await todayTabs.getByRole('button', { name: 'Report' }).click({ button: 'right' });
+  await todayTabs.getByRole('button', { name: 'Report', exact: true }).click({ button: 'right' });
   await sidebar.getByRole('menuitem', { name: 'Pin' }).click();
   await expect
     .poll(() => homePinnedTabs(serviceWorker))

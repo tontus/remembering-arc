@@ -218,6 +218,13 @@ export interface TabsPort {
    */
   update(tabId: number, updateProperties: { active?: boolean; url?: string }): Promise<Tab | undefined>;
   /**
+   * Closes a tab, and its window if it's the last one there. Resolves once the tab has closed.
+   * A page with unsaved changes can ask the user to confirm first. If they stay on it, the tab
+   * stays open and the promise never settles. Rejects if there's no such tab, or while the user
+   * is dragging a tab.
+   */
+  remove(tabId: number): Promise<void>;
+  /**
    * Adds tabs to a group and resolves with the group's ID. Without `groupId` it makes a new,
    * untitled group in `createProperties.windowId`, which defaults to the current window.
    * Chrome rejects it while the user is dragging a tab.
