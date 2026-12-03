@@ -82,6 +82,14 @@ export class FakeTabs implements TabsPort {
     return this.strip.tab(tabId);
   }
 
+  async remove(tabId: number): Promise<void> {
+    this.strip.refuseWhileDragging();
+    if (!this.strip.tab(tabId)) throw new Error(`No tab with id: ${tabId}.`);
+    // Chrome never answers if the user stays on a page that asks before it closes.
+    if (this.strip.staysOpen.has(tabId)) return new Promise(() => {});
+    this.strip.closeTab(tabId);
+  }
+
   async group({
     tabIds,
     groupId,
@@ -131,6 +139,11 @@ export class FakeTabs implements TabsPort {
   /** The user closes a tab. */
   close(tabId: number): void {
     this.strip.closeTab(tabId);
+  }
+
+  /** The tab's page has unsaved changes, and the user chooses to stay whenever it asks before closing. */
+  stayWhenClosing(tabId: number): void {
+    this.strip.staysOpen.add(tabId);
   }
 
   /** The tab's page navigates or changes its title. */

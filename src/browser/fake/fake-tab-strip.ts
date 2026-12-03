@@ -43,8 +43,9 @@ interface StripWindow {
  *
  * Where Chrome's behavior matters to Spaces, it copies what the tab group spike observed in
  * real Chromium (ADR-0002): a tab made with `tabs.create` lands outside every group at the
- * end of the strip, activating a tab in a collapsed group expands the group, and collapsing
- * the group that holds the active tab leaves that tab active.
+ * end of the strip, activating a tab in a collapsed group expands the group, collapsing the
+ * group that holds the active tab leaves that tab active, and closing the active tab activates
+ * one left in its group, or else in another group, even a collapsed one.
  */
 export class FakeTabStrip {
   readonly tabEvents = {
@@ -67,6 +68,9 @@ export class FakeTabStrip {
 
   /** Whether the user is dragging a tab. Chrome turns down tab edits until they drop it. */
   dragging = false;
+
+  /** The tabs whose pages ask before closing, where the user chooses to stay. */
+  readonly staysOpen = new Set<number>();
 
   readonly #windows = new Map<number, StripWindow>();
   readonly #tabs = new Map<number, StripTab>();
@@ -290,7 +294,7 @@ export class FakeTabStrip {
     this.#moveToWindow(tab, this.#window(windowId), { activate: true });
   }
 
-  /** Closes a tab. If it was active, Chrome activates the tab to its right, or else to its left. */
+  /** Closes a tab. If it was active, another one becomes active. A window closes with its last tab. */
   closeTab(tabId: number, isWindowClosing = false): void {
     const tab = this.#requireTab(tabId);
     const window = this.#window(tab.windowId);
@@ -300,8 +304,23 @@ export class FakeTabStrip {
     this.tabEvents.onRemoved.dispatch(tabId, { windowId: window.id, isWindowClosing });
     if (isWindowClosing) return;
     this.#removeGroupIfEmpty(tab.groupId);
-    const next = window.tabIds[index] ?? window.tabIds[index - 1];
-    if (tab.active && next !== undefined) this.activate(next);
+    if (window.tabIds.length === 0) this.closeWindow(window.id);
+    else if (tab.active) this.activate(this.#nextActiveTab(window, index, tab.groupId));
+  }
+
+  /**
+   * The tab Chrome activates after it closes the active one, which was at `index`: one left in
+   * the same group, or else one that isn't in a collapsed group, or else any. Each time it's
+   * the nearest to the right, or if there's none, to the left.
+   */
+  #nextActiveTab(window: StripWindow, index: number, groupId: number): number {
+    const nearest = window.tabIds.slice(index).concat(window.tabIds.slice(0, index).reverse());
+    const groupOf = (id: number) => this.#tabs.get(id)!.groupId;
+    return (
+      (groupId === TAB_GROUP_ID_NONE ? undefined : nearest.find((id) => groupOf(id) === groupId)) ??
+      nearest.find((id) => !this.#groups.get(groupOf(id))?.collapsed) ??
+      nearest[0]!
+    );
   }
 
   // --- Groups ----------------------------------------------------------------------------

@@ -63,6 +63,12 @@ export type SidebarCommand =
   | { type: 'switchSpace'; spaceId: string }
   /** Activates one of the window's tabs. */
   | { type: 'activateTab'; tabId: number }
+  /**
+   * Closes one of the Active Space's open tabs in the window. A Pinned tab's open tab closes
+   * too, and the Pinned tab stays. The tab stays open if its page asks the user to confirm and
+   * they don't, which isn't a failure.
+   */
+  | { type: 'closeTab'; tabId: number }
   /** Activates a Pinned tab's open tab in the window, or opens it in the Active Space. */
   | { type: 'openPinnedTab'; pinnedTabId: string }
   /**

@@ -22,6 +22,13 @@ export interface TabOrchestrator {
   /** Activates one of the window's tabs. */
   activateTab(windowId: number, tabId: number): Promise<void>;
   /**
+   * Closes one of the Active Space's open tabs in the window: a Today tab, or a Pinned tab's
+   * open tab, which leaves the Pinned tab in place. If it's the Space's last open tab there, a
+   * new tab opens in the Space first, so the window neither closes nor moves to another Space.
+   * Does nothing if the tab has already closed.
+   */
+  closeTab(windowId: number, tabId: number): Promise<void>;
+  /**
    * Shows a Pinned tab of the window's Active Space: activates its open tab in the window, or
    * opens its Pinned URL in a new tab in the Space's group if it isn't open there. Throws a
    * `LibraryCommandError` if the Pinned tab is gone.
@@ -41,6 +48,12 @@ export interface TabOrchestrator {
    */
   returnToPinnedUrl(windowId: number, pinnedTabId: string): Promise<void>;
 }
+
+/**
+ * How long to wait for a tab to close. Chrome takes a few milliseconds, unless the page asks
+ * the user to confirm, and then it says nothing at all if they stay on the page.
+ */
+const CLOSE_WAIT_MS = 1000;
 
 type OrchestratorBrowser = Pick<BrowserPort, 'tabs' | 'tabGroups' | 'windows' | 'storage'>;
 
@@ -73,6 +86,15 @@ export function startTabOrchestrator(browser: OrchestratorBrowser, library: Libr
     return space;
   }
 
+  /** Opens a new tab in a Space's group, for the caller to activate. */
+  async function openNewTab(windowId: number, space: Space): Promise<{ tabId: number; groupId: number }> {
+    // A created tab lands outside every group, so it joins the Space's group before it's
+    // activated: Chrome won't move focus by itself (ADR-0002).
+    const created = await tabs.create({ windowId, active: false });
+    const tabId = created.id!;
+    return { tabId, groupId: await addToSpaceGroup(browser, windowId, space, [tabId]) };
+  }
+
   async function switchSpace(windowId: number, spaceId: string): Promise<void> {
     const structure = await library.read();
     const space = structure.spaces.find((each) => each.id === spaceId);
@@ -89,11 +111,7 @@ export function startTabOrchestrator(browser: OrchestratorBrowser, library: Libr
       targetTabId = target.id;
       groupId = group.id;
     } else {
-      // A created tab lands outside every group, so it joins the Space's group before it's
-      // activated: Chrome won't move focus by itself (ADR-0002).
-      const created = await tabs.create({ windowId, active: false });
-      targetTabId = created.id!;
-      groupId = await addToSpaceGroup(browser, windowId, space, [targetTabId]);
+      ({ tabId: targetTabId, groupId } = await openNewTab(windowId, space));
     }
 
     // The order the spike settled on: activating a tab in the target Space expands its
@@ -137,6 +155,29 @@ export function startTabOrchestrator(browser: OrchestratorBrowser, library: Libr
     // a switch to another Space.
     if (found.space.id !== space.id) throw new Error(`Pinned tab ${pinnedTabId} isn't in window ${windowId}'s Active Space.`);
     return { space, pinnedTab: found.pinnedTab, openTab: openTabs.get(pinnedTabId) };
+  }
+
+  async function closeTab(windowId: number, tabId: number): Promise<void> {
+    const { space, windowTabs, groups } = await windowState(windowId, await library.read());
+    const tab = windowTabs.find((each) => each.id === tabId);
+    if (!tab) return; // It has closed or left the window, so it's gone from this sidebar too.
+    const group = spaceGroup(groups, space);
+    if (!group || tab.groupId !== group.id) throw new Error(`Tab ${tabId} isn't in the Active Space.`);
+
+    const last = windowTabs.every((each) => each.id === tabId || each.groupId !== group.id);
+    if (last) {
+      // Once it's closed it would be too late: Chrome activates a tab of another Space, or
+      // closes the window if there's none (ADR-0002).
+      const { tabId: newTabId } = await openNewTab(windowId, space);
+      if (tab.active) await whenNotDragging(() => tabs.update(newTabId, { active: true }));
+    }
+
+    // The next command waits for this one, so that of two tabs closed in quick succession,
+    // the second knows whether it's the last.
+    await Promise.race([
+      whenNotDragging(() => tabs.remove(tabId)),
+      new Promise<void>((resolve) => setTimeout(resolve, CLOSE_WAIT_MS)),
+    ]);
   }
 
   async function openPinnedTab(windowId: number, pinnedTabId: string): Promise<void> {
@@ -230,6 +271,7 @@ export function startTabOrchestrator(browser: OrchestratorBrowser, library: Libr
   return {
     switchSpace: (windowId, spaceId) => serialized(() => switchSpace(windowId, spaceId)),
     activateTab: (windowId, tabId) => serialized(() => activateTab(windowId, tabId)),
+    closeTab: (windowId, tabId) => serialized(() => closeTab(windowId, tabId)),
     openPinnedTab: (windowId, pinnedTabId) => serialized(() => openPinnedTab(windowId, pinnedTabId)),
     pinTab: (windowId, tabId, toIndex) => serialized(() => pinTab(windowId, tabId, toIndex)),
     unpin: (pinnedTabId) => serialized(() => unpin(pinnedTabId)),

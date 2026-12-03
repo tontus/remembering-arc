@@ -55,7 +55,7 @@ test('switching Spaces expands the target Space’s group and collapses the othe
     .poll(() => spaceGroups(serviceWorker, windowId))
     .toEqual([{ title: 'Home', color: 'grey', collapsed: false, tabs: [sidebarUrl, 'about:blank#mail*', 'about:blank#docs'] }]);
   const todayTabs = sidebar.getByRole('list', { name: 'Today tabs' });
-  await expect(todayTabs.getByRole('button')).toHaveText([/.*/, 'about:blank#mail', 'about:blank#docs']);
+  await expect(todayTabs.getByRole('listitem')).toHaveText([/.*/, 'about:blank#mail', 'about:blank#docs']);
 
   // Work has no tabs here, so it gets a new tab in a group named and colored like it.
   await switcher.getByRole('button', { name: '💼 Work' }).click();
@@ -67,7 +67,7 @@ test('switching Spaces expands the target Space’s group and collapses the othe
       { title: '💼 Work', color: 'blue', collapsed: false, tabs: ['chrome://newtab/*'] },
     ]);
   await expect(switcher.getByRole('button', { name: '💼 Work', pressed: true })).toBeVisible();
-  await expect(todayTabs.getByRole('button')).toHaveCount(1);
+  await expect(todayTabs.getByRole('listitem')).toHaveCount(1);
 
   // Back in Home, its last active tab is active again.
   await switcher.getByRole('button', { name: 'Home' }).click();
@@ -80,7 +80,7 @@ test('switching Spaces expands the target Space’s group and collapses the othe
     ]);
 
   // Clicking a Today tab in the sidebar activates it.
-  await todayTabs.getByRole('button', { name: 'about:blank#docs' }).click();
+  await todayTabs.getByRole('button', { name: 'about:blank#docs', exact: true }).click();
   await expect
     .poll(() =>
       serviceWorker.evaluate(

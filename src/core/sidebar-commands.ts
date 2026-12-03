@@ -50,6 +50,8 @@ async function run({ library, orchestrator, windowId }: CommandContext, command:
       return void (await orchestrator.switchSpace(windowId, command.spaceId));
     case 'activateTab':
       return void (await orchestrator.activateTab(windowId, command.tabId));
+    case 'closeTab':
+      return void (await orchestrator.closeTab(windowId, command.tabId));
     case 'openPinnedTab':
       return void (await orchestrator.openPinnedTab(windowId, command.pinnedTabId));
     case 'pinTab':

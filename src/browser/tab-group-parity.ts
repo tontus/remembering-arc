@@ -9,7 +9,7 @@ import type { BrowserPort } from './port';
  * but its argument: no imports, constants or helpers from outside the function. Each one
  * resolves with what it saw; the tests expect `PARITY_EXPECTATIONS`.
  */
-export type ParityBrowser = Pick<BrowserPort, 'tabs' | 'tabGroups'>;
+export type ParityBrowser = Pick<BrowserPort, 'tabs' | 'tabGroups' | 'windows'>;
 
 /**
  * Collapsing the group that holds the active tab succeeds, and the tab stays active, even
@@ -67,8 +67,59 @@ export async function createTabAfterGroups({ tabs }: ParityBrowser) {
   };
 }
 
+/**
+ * Closing the active tab activates another tab in its group, even with a tab of another group
+ * right next to it. Closing the group's last tab activates a tab of another group, and expands
+ * that group if every other group is collapsed.
+ */
+export async function closeActiveTabOfGroup({ tabs, tabGroups }: ParityBrowser) {
+  const before = await tabs.query({});
+  const first = await tabs.create({ active: true });
+  const windowId = first.windowId;
+  const last = await tabs.create({ windowId, active: true });
+  await tabs.group({ tabIds: [first.id!, last.id!], createProperties: { windowId } });
+  const hidden = await tabs.create({ windowId, active: false });
+  const hiddenGroupId = await tabs.group({ tabIds: hidden.id!, createProperties: { windowId } });
+  await tabGroups.update(hiddenGroupId, { collapsed: true });
+  // Chromium starts with a tab, which would be the only one outside a collapsed group.
+  const others = before.flatMap((tab) => (tab.windowId === windowId ? [tab.id!] : []));
+  if (others.length > 0) {
+    const rest = await tabs.group({ tabIds: others as [number, ...number[]], createProperties: { windowId } });
+    await tabGroups.update(rest, { collapsed: true });
+  }
+
+  await tabs.remove(last.id!);
+  const staysInGroup = (await tabs.get(first.id!)).active;
+  const otherGroupStaysCollapsed = (await tabGroups.get(hiddenGroupId)).collapsed;
+
+  await tabs.remove(first.id!);
+  return {
+    staysInGroup,
+    otherGroupStaysCollapsed,
+    thenMovesToOtherGroup: (await tabs.get(hidden.id!)).active,
+    otherGroupThenCollapsed: (await tabGroups.get(hiddenGroupId)).collapsed,
+  };
+}
+
+/** Closing a window's last tab closes the window. It needs a window with one tab. */
+export async function closeLastTabOfWindow({ tabs, windows }: ParityBrowser) {
+  const all = await tabs.query({});
+  const only = all.find((tab) => all.every((other) => other === tab || other.windowId !== tab.windowId))!;
+  // The window closes a moment after the tab.
+  const closedWindow = new Promise<number>((resolve) => windows.onRemoved.addListener(resolve));
+  await tabs.remove(only.id!);
+  return { windowClosed: (await closedWindow) === only.windowId };
+}
+
 export const PARITY_EXPECTATIONS = {
   collapseGroupOfActiveTab: { groupCollapsed: true, tabStillActive: true, tabCountUnchanged: true },
   activateTabInCollapsedGroup: { groupCollapsed: false, tabActive: true },
   createTabAfterGroups: { inNoGroup: true, atEndOfStrip: true },
+  closeActiveTabOfGroup: {
+    staysInGroup: true,
+    otherGroupStaysCollapsed: true,
+    thenMovesToOtherGroup: true,
+    otherGroupThenCollapsed: false,
+  },
+  closeLastTabOfWindow: { windowClosed: true },
 };
